@@ -1,5 +1,7 @@
 """Retail Analytics Dashboard: customer insights, segmentation and recommendations."""
+import io
 import pickle
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -85,15 +87,39 @@ def load_assets():
     return _load("scaler.pkl"), _load("kmeans_model.pkl"), _load("item_similarity_df.pkl")
 
 
+def find_data_file():
+    """Locate the dataset: online_retail.csv first, then any .zip next to app.py."""
+    csv = BASE_DIR / "online_retail.csv"
+    if csv.exists():
+        return csv
+    zips = sorted(BASE_DIR.glob("*.zip"))
+    return zips[0] if zips else None
+
+
+def read_raw_bytes(path):
+    """Return the CSV bytes from a .csv file or from the first .csv inside a .zip."""
+    if path.suffix.lower() == ".zip":
+        with zipfile.ZipFile(path) as z:
+            member = next((n for n in z.namelist()
+                           if n.lower().endswith(".csv") and not n.startswith("__MACOSX")), None)
+            if member is None:
+                return None
+            return z.read(member)
+    return path.read_bytes()
+
+
 @st.cache_data(show_spinner="Loading transactions…")
 def load_data():
-    path = BASE_DIR / "online_retail.csv"
-    if not path.exists():
+    path = find_data_file()
+    if path is None:
+        return None
+    raw = read_raw_bytes(path)
+    if raw is None:
         return None
     try:
-        df = pd.read_csv(path)
+        df = pd.read_csv(io.BytesIO(raw))
     except UnicodeDecodeError:
-        df = pd.read_csv(path, encoding="latin-1")
+        df = pd.read_csv(io.BytesIO(raw), encoding="latin-1")
 
     df = df.dropna(subset=["CustomerID"]).copy()
     df["InvoiceNo"] = df["InvoiceNo"].astype(str)
@@ -144,6 +170,16 @@ def evaluate_k(k_min=2, k_max=8):
     return pd.DataFrame(rows, columns=["k", "Inertia", "Silhouette"])
 
 
+if find_data_file() is None:
+    with st.sidebar:
+        st.markdown("### Load data")
+        uploaded = st.file_uploader("Upload the dataset (.csv or .zip)", type=["csv", "zip"])
+        if uploaded is not None:
+            name = "online_retail.csv" if uploaded.name.lower().endswith(".csv") else Path(uploaded.name).name
+            (BASE_DIR / name).write_bytes(uploaded.getvalue())
+            st.cache_data.clear()
+            st.rerun()
+
 scaler, kmeans, similarity_df = load_assets()
 df_all = load_data()
 
@@ -157,7 +193,7 @@ with st.sidebar:
                                    placeholder="All countries")
         st.caption("Filters apply to the Overview tab.")
     else:
-        st.info("Add `online_retail.csv` next to app.py to enable filters.")
+        st.info("Add the dataset next to app.py to enable filters.")
 
 df = None
 if df_all is not None:
@@ -182,7 +218,7 @@ tab_overview, tab_segments, tab_recs, tab_data = st.tabs(
 # ------------------------------------------------------------------ overview
 with tab_overview:
     if df is None:
-        st.warning("`online_retail.csv` was not found. Place it next to app.py to see the overview.")
+        st.warning("The dataset (online_retail.csv or a .zip containing it) was not found. Place it next to app.py to see the overview.")
     elif df.empty:
         st.warning("No orders match these filters. Widen the date range or clear the country filter.")
     else:
@@ -256,7 +292,7 @@ with tab_segments:
                 st.info("Enter a customer's recency, order count and spend, then select Classify customer.")
 
         if rfm is None:
-            st.warning("Add `online_retail.csv` to see how all customers are segmented.")
+            st.warning("Add the dataset to see how all customers are segmented.")
         else:
             st.divider()
             st.subheader("Your customer base")
@@ -341,7 +377,7 @@ with tab_recs:
 with tab_data:
     st.subheader("Cleaned transactions")
     if df_all is None:
-        st.warning("`online_retail.csv` was not found. Place it next to app.py to browse the data.")
+        st.warning("The dataset (online_retail.csv or a .zip containing it) was not found. Place it next to app.py to browse the data.")
     else:
         q = st.text_input("Search product descriptions", placeholder="e.g. lantern")
         view = df_all[df_all["Description"].str.contains(q, case=False, na=False)] if q else df_all
