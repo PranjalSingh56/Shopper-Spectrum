@@ -2,7 +2,7 @@
 
 An end-to-end retail analytics project built on online-retail transaction data. It segments customers using **RFM analysis with KMeans clustering**, recommends products using **item-based collaborative filtering**, and presents everything in an interactive **Streamlit dashboard**.
 
-**Live app:** https://yscsgal8fx9bgehnmh9h77.streamlit.app
+**Live app:** (https://ffsas2cksm6cronivbe5vv.streamlit.app/)
 
 ---
 
